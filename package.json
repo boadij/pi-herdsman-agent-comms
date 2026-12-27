@@ -1,5 +1,5 @@
 {
-  "name": "pi-herdsman-notes-compaction",
+  "name": "pi-herdsman-agent-comms",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -18,6 +18,15 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "smoke:startup": "node scripts/smoke-startup.mjs",
-    "smoke:family": "node scripts/smoke-family.mjs"
+    "smoke:family": "node scripts/smoke-family.mjs",
+    "smoke:boundaries": "node scripts/smoke-boundaries.mjs"
+  },
+  "description": "Local Notes and history sharing for Pi Herdsman (pre-port baseline)",
+  "repository": "github:boadij/pi-herdsman-agent-comms",
+  "devDependencies": {
+    "@howaboua/pi-codex-conversion": "5.1.2",
+    "@types/node": "22.20.7",
+    "typebox": "1.3.27",
+    "typescript": "7.0.2"
   }
 }
