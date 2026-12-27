@@ -10,21 +10,19 @@
     ]
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "1.6.1",
-    "@howaboua/pi-notes-compaction": "0.0.19",
-    "pi-herdsman": "0.55.0",
+    "@earendil-works/pi-coding-agent": "1.12.0",
+    "@howaboua/pi-agent-comms": "0.3.0",
+    "pi-herdsman": "0.61.0",
     "typebox": "*"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "smoke:startup": "node scripts/smoke-startup.mjs",
-    "smoke:family": "node scripts/smoke-family.mjs",
-    "smoke:boundaries": "node scripts/smoke-boundaries.mjs"
+    "smoke:family": "node scripts/smoke-family.mjs"
   },
-  "description": "Local Notes and history sharing for Pi Herdsman (pre-port baseline)",
+  "description": "Local Notes and history sharing for Pi Herdsman",
   "repository": "github:boadij/pi-herdsman-agent-comms",
   "devDependencies": {
-    "@howaboua/pi-codex-conversion": "5.1.2",
     "@types/node": "22.20.7",
     "typebox": "1.3.27",
     "typescript": "7.0.2"

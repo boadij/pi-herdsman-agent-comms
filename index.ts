@@ -8,7 +8,7 @@ import {
   type ContextAgentIdentity,
   type ContextAgentBinding,
   type ContextSharingService,
-} from "@howaboua/pi-notes-compaction/context-sharing";
+} from "@howaboua/pi-agent-comms/context-sharing";
 import {
   activate,
   EndpointAbsent,
@@ -37,8 +37,6 @@ import {
 import { readSavedContext } from "./notes-saved-context.js";
 
 const PARTICIPANT = "pi-notes/local-context-sharing";
-const MANAGED_NOTES_HANDOFF =
-  "Managed Agents use Notes for checkpoints and sharing. Save notes and return a handoff instead of resetting context. The owner decides follow-up work.";
 type NotesBootstrapPayload = {
   binding: ContextAgentBinding;
   parent: ExactOwner;
@@ -73,87 +71,7 @@ type State =
   | { kind: "pending"; owner: Owner }
   | { kind: "committed"; owner: Owner };
 
-export default async function register(pi: ExtensionAPI): Promise<void> {
-  if (process.env.PI_HERDSMAN_MAILBOX !== undefined) {
-    let pccPackageUrl: string | undefined;
-    try {
-      pccPackageUrl = import.meta
-        .resolve("@howaboua/pi-codex-conversion/package.json");
-    } catch (error) {
-      if (
-        !(error instanceof Error) ||
-        !("code" in error) ||
-        (error.code !== "ERR_MODULE_NOT_FOUND" &&
-          error.code !== "MODULE_NOT_FOUND")
-      )
-        throw error;
-    }
-    if (pccPackageUrl) {
-      const { registerCodeModeToolPreflight } =
-        await import("@howaboua/pi-codex-conversion/code-mode-preflight");
-      registerCodeModeToolPreflight(pi, (call) => {
-        if (call.toolName === "new_context")
-          return { block: true, reason: MANAGED_NOTES_HANDOFF };
-      });
-    }
-    const hideReset = () =>
-      pi.setActiveTools(
-        pi.getActiveTools().filter((name) => name !== "new_context"),
-      );
-    pi.on("session_start", hideReset);
-    pi.on("before_agent_start", (event) => {
-      hideReset();
-      event.systemPromptOptions.sections.pi_herdsman_notes =
-        MANAGED_NOTES_HANDOFF;
-    });
-    pi.on("tool_call", (event) => {
-      if (event.toolName === "new_context")
-        return { block: true, reason: MANAGED_NOTES_HANDOFF };
-    });
-    // Role guidance arrives at run start, not through Notes' turn-end drafts.
-    // Replace only newly delivered messages, before Pi persists or sends them.
-    pi.on("message_end", (event) => {
-      if (
-        event.message.role === "custom" &&
-        event.message.customType === "notes-compaction:roles"
-      )
-        return {
-          message: {
-            ...event.message,
-            content: `${MANAGED_NOTES_HANDOFF} Model-role context resets are unavailable in managed Agents. Ask the owner to choose a suitable Agent for follow-up work.`,
-          },
-        };
-    });
-    pi.on("turn_end", (event, ctx) => ({
-      entries: event.entries.map((entry) => {
-        if (
-          entry.type !== "custom_message" ||
-          entry.customType !== "notes-compaction:window:v1"
-        )
-          return entry;
-        const details = entry.details;
-        if (
-          !details ||
-          typeof details !== "object" ||
-          !("protocol" in details) ||
-          details.protocol !== 1 ||
-          !("kind" in details) ||
-          (details.kind !== "reminder" && details.kind !== "urgent")
-        )
-          return entry;
-        const percent = ctx.getContextUsage()?.percent;
-        const budget =
-          typeof percent === "number" && Number.isFinite(percent)
-            ? `${Number(Math.max(0, 100 - percent).toFixed(1))}% context remaining.`
-            : "Context is running low.";
-        const urgent = details.kind === "urgent";
-        return {
-          ...entry,
-          content: `<context_window_reminder>\n${urgent ? "Urgent: " : ""}${budget} Save the current task state in your notes ${urgent ? "now, before other work" : "before continuing work"}. Continue the current assignment unless Herdsman has instructed you to finish and hand over.\n</context_window_reminder>`,
-        };
-      }),
-    }));
-  }
+export default function register(pi: ExtensionAPI): void {
   let state: State = { kind: "inactive", reason: "fresh" };
   let connection: ReturnType<typeof connectNotesContextSharing> | undefined;
   let registration:
@@ -172,13 +90,24 @@ export default async function register(pi: ExtensionAPI): Promise<void> {
       if (connect() !== service || state.kind !== "committed")
         throw new Error("Local Notes sharing is not active");
       signal?.throwIfAborted();
+      const caller = service.describe(ctx);
+      const anchor = sessionAnchor(ctx);
+      if (
+        !caller ||
+        !anchor ||
+        !sameOwner(exactOwner(caller), exactOwner(state.owner.identity)) ||
+        restoreMembership(ctx, caller, anchor).routing.directory !==
+          state.owner.routing.directory
+      )
+        throw new Error("Unverified Notes caller");
       const member = committedMember(state.owner.routing, request);
       try {
         return await route(
           state.owner.routing,
           request,
-          signal,
+          state.owner.endpoint.descriptor,
           member.owner.threadId,
+          signal,
         );
       } catch (error) {
         if (!(error instanceof EndpointAbsent)) throw error;
@@ -229,7 +158,9 @@ export default async function register(pi: ExtensionAPI): Promise<void> {
       routing,
       identity,
       pending,
-      execute: (request, signal) => {
+      execute: async (request, signal, caller) => {
+        if (committedMember(routing, caller).owner.threadId !== caller.threadId)
+          throw new Error("Notes caller identity mismatch");
         if (connect() !== service)
           throw new Error("Local Notes sharing service changed");
         return service.execute(ctx, request, signal);
@@ -245,13 +176,14 @@ export default async function register(pi: ExtensionAPI): Promise<void> {
     const owner = { routing, identity, endpoint };
     state = pending ? { kind: "pending", owner } : { kind: "committed", owner };
   };
-  pi.on("session_start", async (_event, ctx) => {
-    await close();
+  // Notes starts during session_start, potentially after this extension.
+  pi.on("resources_discover", async (_event, ctx) => {
+    // Herdsman may already have initialized this reserved child in this phase.
+    if (state.kind !== "inactive") return;
     state = { kind: "inactive", reason: "unsupported" };
     const identity = connect()?.describe(ctx);
     const anchor = sessionAnchor(ctx);
     if (anchor) {
-      state = { kind: "inactive", reason: "unsupported" };
       if (!identity)
         throw new Error("Notes identity unavailable for continuity");
       const restored = restoreMembership(ctx, identity, anchor);
@@ -273,7 +205,6 @@ export default async function register(pi: ExtensionAPI): Promise<void> {
         (identity.agentName !== canonicalAgentName(identity.threadId) ||
           identity.threadId !== identity.sessionId))
     ) {
-      state = { kind: "inactive", reason: "unsupported" };
       throw new Error(
         "Notes continuity metadata is missing. Unanchored participants cannot be resumed automatically",
       );
@@ -295,7 +226,7 @@ export default async function register(pi: ExtensionAPI): Promise<void> {
           if (!service?.canCreateChild(event.context)) return undefined;
           const identity = service.describe(event.context);
           if (!identity || identity.storage !== "session")
-            throw new Error("Local Notes sharing requires local Notes storage");
+            throw new Error("Notes sharing requires a native session identity");
           if (state.kind === "pending")
             throw new Error("Pending Notes owner cannot delegate");
           if (state.kind === "inactive") {
@@ -356,7 +287,11 @@ export default async function register(pi: ExtensionAPI): Promise<void> {
         event.participant?.id === PARTICIPANT
       ) {
         event.accept(async () => {
-          if (state.kind !== "inactive" || state.reason !== "fresh")
+          if (
+            state.kind !== "inactive" ||
+            state.reason !== "fresh" ||
+            sessionAnchor(event.context)
+          )
             throw new Error(
               "Notes owner already initialized or reattachment unsupported",
             );

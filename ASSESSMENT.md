@@ -1,4 +1,7 @@
-# Local sharing - compatibility and next port
+# Historical assessment of the imported baseline
+
+> Pre-port findings, not current setup instructions. See the [README](README.md)
+> for the implemented scope: local routing, Agent Comms-managed storage.
 
 The import is a reproducible **legacy test baseline**, not a current release.
 [Issue #637](https://github.com/boadij/pi-herdsman/issues/637) describes the
@@ -93,7 +96,7 @@ do not silently impose parent-wide settings.
 - CI runs install, types and both startup modes. No live model or current
   three-package end-to-end run. No remote routing or Board support.
 
-## Next change - approval required
+## Original port plan
 
 One PR, `port/agent-comms` - **feat: port local family sharing to Agent Comms**.
 Estimate 150-300 added and 700-1,000 deleted lines excluding the lockfile.

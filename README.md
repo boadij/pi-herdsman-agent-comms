@@ -1,40 +1,73 @@
 # pi-herdsman-agent-comms
 
-An independent Pi extension for local Notes and history sharing between
-[Herdsman](https://github.com/boadij/pi-herdsman) parents, children and nested Agents.
+Share Notes and history across a [Herdsman](https://github.com/boadij/pi-herdsman)
+family on one machine. Use the existing Agent Comms tools. No PCC dependency,
+extra sharing setting, Board integration or changes to Herdsman.
 
-**Pre-port baseline.** This checkout still loads the former Notes package, not
-[Agent Comms](https://github.com/IgorWarzocha/howaboua-agent-stuff).
-It is not a supported installation for current Pi. See the [assessment and port plan](ASSESSMENT.md).
+**Local routing does not mean local storage.** This extension uses Unix sockets
+on the same machine. Agent Comms controls storage. If you choose server storage,
+Notes may leave the machine. Select local storage in `/notes` for local data.
 
-## Reproduce the baseline
+## Try it from a checkout
 
-Use Node 26 and npm 11 on Linux or macOS. Run from this checkout; npm scripts
-use the locked local Pi binary, not a global installation. On macOS use a
-canonical temporary directory (`export TMPDIR=/private/tmp`): the membership
-checks reject symlink ancestors such as `/var` and `/tmp` there.
+Use a POSIX host with Herdr, Node 26 and npm 11. From the repository root,
+install the locked dependencies and launch Pi with one copy of each extension:
 
 ```sh
 npm ci
-npm run typecheck
-npm run smoke:startup
-npm run smoke:startup -- --inactive
+./node_modules/.bin/pi --no-extensions \
+  -e ./node_modules/pi-herdsman/dist/index.js \
+  -e ./node_modules/@howaboua/pi-agent-comms/index.js \
+  -e ./index.ts
 ```
 
-The following scripted checks additionally require Herdr 0.9.5 on PATH.
-They create temporary Pi profiles, workspaces and sessions, start real
-processes and leave evidence in the printed temporary directories.
+This uses Pi 1.12.0, Herdsman 0.61.0 and Agent Comms 0.3.0. The flags above
+apply to the parent. In each participating Agent definition, load the same
+extensions (use absolute paths in `extensions` if `noExtensions: true`).
+Allow the `notes` and `history` tools where needed. Keep session directories
+private, canonical and free of symlink ancestors.
+
+1. Activate Notes and enable **Share subagent context** in `/notes` before
+   delegating. The setting controls admission of new children, not revocation
+   or retroactive enrollment. Without opt-in, fresh delegation skips sharing.
+2. Delegate normally. Use the announced native Agent path, not the Herdsman
+   label. For example, read `/<session-id>/notes/status.md` from a sibling.
+3. All admitted members, including siblings and nested Agents, can read
+   history and **edit each other's live Notes** through the router. This grants
+   no additional Herdsman control rights. Only share within a trusted family.
+
+## Continuity and limits
+
+- After graceful exit the adapter only reads saved session data. It cannot
+  recover server-only changes or data absent from the saved branch. It rejects
+  changed, malformed or oversized (over 64 MiB) files, moved or forked sessions,
+  ambiguous endpoint artifacts and writes to stopped owners.
+- Resume the original session file through Herdsman. Continuation restores
+  membership, never rebinds a used session or overrides retirement. Do not mix
+  adapter versions in a running family. Restart after service replacement.
+- Credentials and membership records rely on private filesystem permissions.
+  They do not isolate untrusted processes running as your OS user. Routing
+  restrictions do not govern independent access through an Agent Comms server.
+- Agent Comms owns context windows, reminders and rollover. Unlike the
+  [original import](ASSESSMENT.md), this version does not block `new_context`.
+  Configure that policy in Agent Comms.
+
+## Development
 
 ```sh
+npm run typecheck
+npm run smoke:startup
+npm run smoke:startup -- --reverse
+npm run smoke:startup -- --opt-out
+npm run smoke:startup -- --inactive
 npm run smoke:family
-npm run smoke:boundaries
-npm run smoke:boundaries -- --notebook  # known failure, see assessment
+npm run smoke:family -- --reverse
 ```
 
-The baseline pins Pi 1.6.1, Herdsman 0.55.0, Notes 0.0.19 and PCC 5.1.2.
-Its probes load PCC when needed, then Notes, the probe, this adapter and
-Herdsman. Continuation tests disable retirement, not a way to resume retired
-sessions. Do not mix this profile with current packages.
+CI runs the type and startup checks. The family check also needs Herdr
+0.9.5 on PATH. It launches real processes with scripted responses and local
+storage, leaves temporary evidence, and disables context retirement to exercise
+continuation. It does not test a live model or a Notes server.
 
 ## Origin and license
 

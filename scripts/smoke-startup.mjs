@@ -1,33 +1,36 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  mkdir,
+  realpath,
+  readFile,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createConnection } from "node:net";
 
-const root = await mkdtemp(join(tmpdir(), "notes-adapter-startup-"));
+const root = await mkdtemp(
+  join(await realpath(tmpdir()), "notes-adapter-startup-"),
+);
 const agentDir = join(root, "agent");
 const cwd = join(root, "workspace");
 for (const key of Object.keys(process.env)) {
   if (/^(PI_HERDSMAN|HERDR)_/.test(key)) delete process.env[key];
 }
 process.env.PI_CODING_AGENT_DIR = agentDir;
-await mkdir(join(agentDir, "notes-compaction"), { recursive: true });
+await mkdir(agentDir, { recursive: true });
 await mkdir(cwd);
 const inactive = process.argv.includes("--inactive");
 await writeFile(
-  join(agentDir, "notes-compaction", "settings.json"),
+  join(agentDir, "pi-agent-comms.json"),
   JSON.stringify({
-    active: inactive ? "off" : "all",
-    modelWhitelist: [],
-    normalCompaction: false,
-    noteSaveMarkers: false,
-    rankedHistorySearch: false,
-    shareSubagentContext: true,
-    newWindowRequests: "unrestricted",
-    taskCompletionRollover: false,
-    idleMinutes: 0,
-    taskBoundaryReminder: 0,
+    notes: {
+      storage: "local",
+      active: inactive ? "off" : "all",
+      shareSubagentContext: !process.argv.includes("--opt-out"),
+    },
   }),
 );
 const {
@@ -39,12 +42,12 @@ const {
 } = await import("@earendil-works/pi-coding-agent");
 const { getModel } = await import("@earendil-works/pi-ai/compat");
 const packageDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const notesDir = join(packageDir, "node_modules/@howaboua/pi-notes-compaction");
+const notesDir = join(packageDir, "node_modules/@howaboua/pi-agent-comms");
 const versions = {};
 for (const [name, expected] of [
-  ["@earendil-works/pi-coding-agent", "1.6.1"],
-  ["@howaboua/pi-notes-compaction", "0.0.19"],
-  ["pi-herdsman", "0.55.0"],
+  ["@earendil-works/pi-coding-agent", "1.12.0"],
+  ["@howaboua/pi-agent-comms", "0.3.0"],
+  ["pi-herdsman", "0.61.0"],
 ]) {
   const metadata = JSON.parse(
     await readFile(
@@ -75,15 +78,14 @@ eventBus.on("pi-notes-compaction:context-sharing:available", (candidate) => {
 const settingsManager = SettingsManager.inMemory({
   compaction: { enabled: false },
 });
+const paths = [join(notesDir, "index.js"), join(packageDir, "index.ts")];
+if (process.argv.includes("--reverse")) paths.reverse();
 const loader = new DefaultResourceLoader({
   cwd,
   agentDir,
   settingsManager,
   eventBus,
-  additionalExtensionPaths: [
-    join(notesDir, "index.ts"),
-    join(packageDir, "index.ts"),
-  ],
+  additionalExtensionPaths: paths,
   noSkills: true,
   noPromptTemplates: true,
   noThemes: true,
@@ -93,7 +95,7 @@ const evidence = {
   root,
   inactive,
   versions,
-  loaded: ["Notes", "adapter"],
+  loaded: paths,
   checks: [],
 };
 let session;
@@ -131,6 +133,10 @@ try {
     assert.equal(await preparations[0](), undefined);
     assert.equal(registrations, 0);
     evidence.checks.push("inactive Notes omits sharing participation");
+  } else if (process.argv.includes("--opt-out")) {
+    assert.ok(service);
+    assert.equal(await preparations[0](), undefined);
+    evidence.checks.push("active Notes without sharing skips bootstrap");
   } else {
     assert.ok(service);
     assert.equal(service.canCreateChild(ctx), true);
@@ -174,38 +180,45 @@ try {
       key + ".json",
     );
     const descriptor = JSON.parse(await readFile(descriptorFile, "utf8"));
-    const transported = await new Promise((resolveResult, reject) => {
-      const socket = createConnection(descriptor.address);
-      let data = "";
-      socket.setTimeout(6000, () =>
-        socket.destroy(new Error("startup request timed out")),
-      );
-      socket.on("error", reject);
-      socket.on("connect", () =>
-        socket.write(
-          JSON.stringify({
-            kind: "execute",
-            credential: descriptor.nonce,
-            request: readRequest,
-          }) + "\n",
-        ),
-      );
-      socket.on("data", (chunk) => {
-        data += chunk;
+    const send = (nonce) =>
+      new Promise((resolveResult, reject) => {
+        const socket = createConnection(descriptor.address);
+        let data = "";
+        socket.setTimeout(6000, () =>
+          socket.destroy(new Error("startup request timed out")),
+        );
+        socket.on("error", reject);
+        socket.on("connect", () =>
+          socket.write(
+            JSON.stringify({
+              kind: "execute",
+              credential: descriptor.nonce,
+              caller: { agentName: identity.agentName, nonce },
+              request: readRequest,
+            }) + "\n",
+          ),
+        );
+        socket.on("data", (chunk) => {
+          data += chunk;
+        });
+        socket.on("end", () => {
+          try {
+            resolveResult(JSON.parse(data));
+          } catch (error) {
+            reject(error);
+          }
+        });
       });
-      socket.on("end", () => {
-        try {
-          resolveResult(JSON.parse(data));
-        } catch (error) {
-          reject(error);
-        }
-      });
-    });
+    const rejected = await send("0".repeat(64));
+    assert.equal(rejected.kind, "error");
+    assert.match(rejected.message, /caller credential rejected/);
+    const transported = await send(descriptor.nonce);
     assert.equal(transported.kind, "result");
     assert.deepEqual(transported.result, direct);
     evidence.checks.push(
       "active Notes tools and sharing",
       "one router for repeated availability",
+      "invalid caller credential rejected",
       "native child reservation and named bootstrap payload",
       "real local Notes write/read",
       "full Notes result preserved by live endpoint",

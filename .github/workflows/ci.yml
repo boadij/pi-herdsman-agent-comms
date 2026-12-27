@@ -3,7 +3,7 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
-  baseline:
+  startup:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -13,4 +13,6 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run smoke:startup
+      - run: npm run smoke:startup -- --reverse
+      - run: npm run smoke:startup -- --opt-out
       - run: npm run smoke:startup -- --inactive

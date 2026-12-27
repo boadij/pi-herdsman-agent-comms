@@ -2,13 +2,12 @@ import assert from "node:assert/strict";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { Type } from "typebox";
 import {
   fauxProvider,
   fauxAssistantMessage,
   fauxToolCall,
-  getCurrentTools,
 } from "@earendil-works/pi-ai";
+import { parseExactOwner } from "../notes-local-membership.ts";
 
 const root = process.env.NOTES_FAMILY_ROOT;
 const label = process.env.PI_HERDSMAN_LABEL ?? "root";
@@ -52,6 +51,7 @@ export default function register(pi) {
     };
     const bind = candidate.bind.bind(candidate);
     candidate.bind = async (...args) => {
+      log("bind-attempt");
       const identity = await bind(...args);
       log("bound", { identity });
       return identity;
@@ -79,7 +79,8 @@ export default function register(pi) {
           let payload = prepared.payload;
           if (event.agent === "family-bad") {
             const value = JSON.parse(payload);
-            value.parent.protocol = 2;
+            value.parent.sessionId = "00000000-0000-4000-8000-000000000001";
+            parseExactOwner(value.parent);
             payload = JSON.stringify(value);
           }
           log("bootstrap-prepare", {
@@ -155,8 +156,6 @@ export default function register(pi) {
       log("task", {
         identity,
         claim,
-        activeTools: pi.getActiveTools(),
-        resetVisible: pi.getActiveTools().includes("new_context"),
       });
     }
   });
@@ -173,12 +172,16 @@ export default function register(pi) {
     Promise.resolve()
       .then(() => {
         const identity = service.describe(context);
-        return request.agentName === identity.agentName
+        return request.sessionId === identity.sessionId &&
+          request.agentName === identity.agentName
           ? service.execute(context, request)
           : router(context, request);
       })
       .then(resolve, reject);
   });
+  pi.events.on("notes-family:identity", ({ resolve }) =>
+    resolve(service.describe(context)),
+  );
   pi.events.on("notes-family:replace", ({ resolve, reject }) => {
     const replacement = { ...service };
     pi.events.emit(
@@ -195,26 +198,6 @@ export default function register(pi) {
         }),
       )
       .then(resolve, reject);
-  });
-  pi.registerTool({
-    name: "family_probe",
-    label: "Family acceptance probe",
-    description: "Acceptance probe only",
-    parameters: Type.Object({ action: Type.String() }),
-    async execute(_id, params, _signal, _update, ctx) {
-      assert.equal(ctx.sessionManager.getSessionId(), initialSession);
-      if (params.action === "enable-reset") {
-        assert.equal(pi.getActiveTools().includes("new_context"), false);
-        pi.setActiveTools([...pi.getActiveTools(), "new_context"]);
-        log("reset-enabled-for-attempt");
-      }
-      return {
-        content: [
-          { type: "text", text: JSON.stringify(service.describe(ctx)) },
-        ],
-        details: {},
-      };
-    },
   });
   const faux = fauxProvider({
     provider: "notes-family",
@@ -251,15 +234,15 @@ export default function register(pi) {
     const results = messages
       .slice(assignment + 1)
       .filter((m) => m.role === "toolResult");
-    for (const result of results) {
-      if (result.toolName === "new_context") {
-        assert.equal(result.isError, true);
-        assert.match(text(result), /owner|handoff|resetting context/i);
-        log("reset-blocked", { result });
-      } else assert.notEqual(result.isError, true, text(result));
-    }
+    for (const result of results)
+      assert.notEqual(result.isError, true, text(result));
     const identity = service.describe(context);
     const rootAgent = "/" + identity.sessionId;
+    const siblingPath =
+      label === "family-sibling"
+        ? text(latestUser).match(/FAMILY_CHILD (\/[^\s]+\/notes\/own)/)?.[1]
+        : undefined;
+    if (label === "family-sibling") assert.ok(siblingPath);
     const plan = continued
       ? [
           ["notes", { action: "read", path: "own" }],
@@ -287,8 +270,9 @@ export default function register(pi) {
             },
           ],
           ["notes", { action: "read", path: rootAgent + "/notes/own" }],
-          ["family_probe", { action: "enable-reset" }],
-          ["new_context", {}],
+          ...(siblingPath
+            ? [["notes", { action: "read", path: siblingPath }]]
+            : []),
           ...(label === "family-child"
             ? [
                 [
@@ -306,9 +290,8 @@ export default function register(pi) {
     log("live-ready", {
       identity,
       continued,
-      resetOffered: getCurrentTools(messages).some(
-        (t) => t.name === "new_context",
-      ),
+      siblingRead:
+        label === "family-sibling" ? text(results.at(-1)) : undefined,
     });
     if (!continued) {
       const deadline = Date.now() + 60000;
