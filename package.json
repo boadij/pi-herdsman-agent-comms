@@ -2,29 +2,58 @@
   "name": "pi-herdsman-agent-comms",
   "version": "0.1.0",
   "private": true,
-  "type": "module",
+  "description": "Local Notes and history sharing for Pi Herdsman",
+  "keywords": [
+    "agent-comms",
+    "pi-extension",
+    "pi-herdsman",
+    "pi-package"
+  ],
+  "homepage": "https://github.com/boadij/pi-herdsman-agent-comms",
+  "bugs": {
+    "url": "https://github.com/boadij/pi-herdsman-agent-comms/issues"
+  },
   "license": "Apache-2.0",
+  "repository": "github:boadij/pi-herdsman-agent-comms",
+  "files": [
+    "index.ts",
+    "notes-local-endpoint.ts",
+    "notes-local-membership.ts",
+    "notes-saved-context.ts"
+  ],
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "smoke:startup": "node scripts/smoke-startup.mjs",
+    "smoke:family": "node scripts/smoke-family.mjs",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "lint": "oxlint",
+    "test": "npm run smoke:startup && npm run smoke:startup -- --reverse && npm run smoke:startup -- --opt-out && npm run smoke:startup -- --inactive",
+    "check": "npm run format:check && npm run typecheck && npm run lint -- --deny-warnings && npm test",
+    "check:install": "node scripts/check-install.mjs"
+  },
+  "dependencies": {
+    "@howaboua/pi-agent-comms": "0.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "oxfmt": "0.84.0",
+    "oxlint": "1.99.0",
+    "typebox": "1.3.27",
+    "typescript": "7.0.2"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "1.12.0",
+    "pi-herdsman": "0.61.0",
+    "typebox": "*"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "pi": {
     "extensions": [
       "./index.ts"
     ]
-  },
-  "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "1.12.0",
-    "@howaboua/pi-agent-comms": "0.3.0",
-    "pi-herdsman": "0.61.0",
-    "typebox": "*"
-  },
-  "scripts": {
-    "typecheck": "tsc -p tsconfig.json",
-    "smoke:startup": "node scripts/smoke-startup.mjs",
-    "smoke:family": "node scripts/smoke-family.mjs"
-  },
-  "description": "Local Notes and history sharing for Pi Herdsman",
-  "repository": "github:boadij/pi-herdsman-agent-comms",
-  "devDependencies": {
-    "@types/node": "22.20.7",
-    "typebox": "1.3.27",
-    "typescript": "7.0.2"
   }
 }

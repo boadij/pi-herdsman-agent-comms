@@ -1,0 +1,25 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:disableTypesNodeMajor"],
+  "semanticCommits": "enabled",
+  "automerge": false,
+  "prConcurrentLimit": 3,
+  "packageRules": [
+    {
+      "matchManagers": ["npm"],
+      "matchPackageNames": [
+        "@earendil-works/pi-coding-agent",
+        "@howaboua/pi-agent-comms",
+        "pi-herdsman",
+        "typebox"
+      ],
+      "groupName": "Pi integration",
+      "separateMajorMinor": false
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchDepNames": ["node"],
+      "enabled": false
+    }
+  ]
+}

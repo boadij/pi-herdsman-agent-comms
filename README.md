@@ -21,7 +21,9 @@ npm ci
   -e ./index.ts
 ```
 
-This uses Pi 1.12.0, Herdsman 0.61.0 and Agent Comms 0.3.0. The flags above
+The bridge depends on the Agent Comms package for its public sharing API.
+It does not start the Agent Comms extension. Load that extension once alongside
+the bridge. See [package.json](package.json) for the tested versions. The flags above
 apply to the parent. In each participating Agent definition, load the same
 extensions (use absolute paths in `extensions` if `noExtensions: true`).
 Allow the `notes` and `history` tools where needed. Keep session directories
@@ -49,23 +51,25 @@ private, canonical and free of symlink ancestors.
   They do not isolate untrusted processes running as your OS user. Routing
   restrictions do not govern independent access through an Agent Comms server.
 - Agent Comms owns context windows, reminders and rollover. Unlike the
-  [original import](ASSESSMENT.md), this version does not block `new_context`.
+  [original import](https://github.com/boadij/pi-herdsman-agent-comms/blob/main/ASSESSMENT.md), this version does not block `new_context`.
   Configure that policy in Agent Comms.
 
 ## Development
 
 ```sh
-npm run typecheck
-npm run smoke:startup
-npm run smoke:startup -- --reverse
-npm run smoke:startup -- --opt-out
-npm run smoke:startup -- --inactive
+npm run check
+npm run check:install
+npm pack --dry-run
 npm run smoke:family
 npm run smoke:family -- --reverse
 ```
 
-CI runs the type and startup checks. The family check also needs Herdr
-0.9.5 on PATH. It launches real processes with scripted responses and local
+Run `npm ci` first. `npm run check` checks formatting, TypeScript, lint and
+startup (both load orders, sharing off and Notes inactive) on Linux and macOS.
+Use `npm run format` to apply formatting. Linux CI also loads isolated Git
+and packed installs using Pi's npm flags and runs the family check.
+
+The family check needs the Herdr version pinned by Herdsman on PATH. It launches real processes with scripted responses and local
 storage, leaves temporary evidence, and disables context retirement to exercise
 continuation. It does not test a live model or a Notes server.
 

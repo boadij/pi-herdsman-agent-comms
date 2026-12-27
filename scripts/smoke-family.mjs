@@ -1,3 +1,4 @@
+import { versions } from "./versions.mjs";
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -22,7 +23,7 @@ const root = await mkdtemp(join(await realpath("/tmp"), "nf-"));
 const agentDir = join(root, "agent");
 const cwd = join(root, "workspace");
 const execute = promisify(execFile);
-const evidence = { root, versions: {}, checks: [], cleanup: {} };
+const evidence = { root, versions, checks: [], cleanup: {} };
 for (const key of Object.keys(process.env))
   if (/^(PI_HERDSMAN|HERDR|PI_SUBAGENT)_/.test(key)) delete process.env[key];
 Object.assign(process.env, {
@@ -67,17 +68,6 @@ await writeFile(
 );
 const modules = join(packageDir, "node_modules");
 const dependency = (name, entry) => join(modules, name, entry);
-for (const [name, expected] of [
-  ["@earendil-works/pi-coding-agent", "1.12.0"],
-  ["@howaboua/pi-agent-comms", "0.3.0"],
-  ["pi-herdsman", "0.61.0"],
-]) {
-  const metadata = JSON.parse(
-    await readFile(dependency(name, "package.json"), "utf8"),
-  );
-  assert.equal(metadata.version, expected);
-  evidence.versions[name] = metadata.version;
-}
 const extensions = [
   dependency("@howaboua/pi-agent-comms", "index.js"),
   join(packageDir, "index.ts"),
