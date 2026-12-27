@@ -1,18 +1,54 @@
 name: CI
-on: [push, pull_request]
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
 permissions:
   contents: read
+
 jobs:
-  startup:
-    runs-on: ubuntu-latest
+  platform:
+    name: Platform (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 26
+          package-manager-cache: false
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm run smoke:startup
-      - run: npm run smoke:startup -- --reverse
-      - run: npm run smoke:startup -- --opt-out
-      - run: npm run smoke:startup -- --inactive
+      - run: npm run check
+      - if: runner.os == 'Linux'
+        run: npm run check:install
+      - if: runner.os == 'Linux'
+        name: Install pinned Herdr
+        shell: bash
+        run: |
+          target=linux-x86_64
+          manifest=node_modules/pi-herdsman/package.json
+          version=$(jq -er '.piHerdsman.runtime.herdr.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' "$manifest")
+          sha=$(jq -er --arg target "$target" '.piHerdsman.runtime.herdr.sha256[$target] | select(test("^[a-f0-9]{64}$"))' "$manifest")
+
+          curl -fsSL --retry 3 --connect-timeout 10 --max-time 120 \
+            "https://github.com/herdrdev/herdr/releases/download/v${version}/herdr-$target" \
+            -o "$RUNNER_TEMP/herdr"
+          printf '%s  %s\n' "$sha" "$RUNNER_TEMP/herdr" | sha256sum -c -
+          chmod 0755 "$RUNNER_TEMP/herdr"
+          test "$("$RUNNER_TEMP/herdr" --version)" = "herdr $version"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - if: runner.os == 'Linux'
+        run: npm run smoke:family
+      - run: npm pack --dry-run
+
+  check:
+    if: always()
+    needs: platform
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.platform.result }}" = success

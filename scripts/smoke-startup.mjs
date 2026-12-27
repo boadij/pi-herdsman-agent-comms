@@ -1,3 +1,4 @@
+import { versions } from "./versions.mjs";
 import assert from "node:assert/strict";
 import {
   mkdtemp,
@@ -43,21 +44,6 @@ const {
 const { getModel } = await import("@earendil-works/pi-ai/compat");
 const packageDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const notesDir = join(packageDir, "node_modules/@howaboua/pi-agent-comms");
-const versions = {};
-for (const [name, expected] of [
-  ["@earendil-works/pi-coding-agent", "1.12.0"],
-  ["@howaboua/pi-agent-comms", "0.3.0"],
-  ["pi-herdsman", "0.61.0"],
-]) {
-  const metadata = JSON.parse(
-    await readFile(
-      join(packageDir, "node_modules", name, "package.json"),
-      "utf8",
-    ),
-  );
-  assert.equal(metadata.version, expected, `${name} target version`);
-  versions[name] = metadata.version;
-}
 const eventBus = createEventBus();
 let service;
 let registrations = 0;

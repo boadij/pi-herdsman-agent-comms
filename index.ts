@@ -75,7 +75,8 @@ export default function register(pi: ExtensionAPI): void {
   let state: State = { kind: "inactive", reason: "fresh" };
   let connection: ReturnType<typeof connectNotesContextSharing> | undefined;
   let registration:
-    { service: ContextSharingService; dispose(): void } | undefined;
+    | { service: ContextSharingService; dispose(): void }
+    | undefined;
   const connect = () => {
     const service = connection?.service;
     if (!service) return undefined;
