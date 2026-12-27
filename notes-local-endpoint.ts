@@ -21,7 +21,7 @@ import type {
   ContextAgentIdentity,
   SharedContextRequest,
   SharedContextResult,
-} from "@howaboua/pi-notes-compaction/context-sharing";
+} from "@howaboua/pi-agent-comms/context-sharing";
 
 const LIMIT = 1024 * 1024;
 const DEADLINE = 5000;
@@ -58,6 +58,10 @@ const frameSchema = Type.Union([
   Type.Object({
     kind: Type.Literal("execute"),
     credential: nonce,
+    caller: Type.Object({
+      agentName: identitySchema.properties.agentName,
+      nonce,
+    }),
     request: requestSchema,
   }),
   Type.Object({
@@ -321,6 +325,7 @@ export async function publishEndpoint(options: {
   execute(
     request: SharedContextRequest,
     signal: AbortSignal,
+    caller: Descriptor,
   ): Promise<SharedContextResult>;
   activated(): void;
 }): Promise<{ close(): Promise<void>; descriptor: Descriptor }> {
@@ -417,9 +422,20 @@ export async function publishEndpoint(options: {
           throw new Error("Notes request target mismatch");
         if (inflight >= MAX_CONNECTIONS)
           throw new Error("Notes inflight limit exceeded");
+        const caller = lookup(routing, {
+          sessionId: routing.sessionId,
+          agentName: input.caller.agentName,
+        });
+        if (
+          !timingSafeEqual(
+            Buffer.from(input.caller.nonce),
+            Buffer.from(caller.nonce),
+          )
+        )
+          throw new Error("Notes caller credential rejected");
         inflight++;
         void options
-          .execute(input.request, controller.signal)
+          .execute(input.request, controller.signal, caller)
           .then((result) => {
             if (!controller.signal.aborted)
               socket.end(
@@ -557,16 +573,22 @@ export async function publishEndpoint(options: {
 export async function route(
   routing: FamilyRouting,
   request: SharedContextRequest,
+  caller: Descriptor,
+  threadId: string,
   signal?: AbortSignal,
-  threadId?: string,
 ): Promise<SharedContextResult> {
   signal?.throwIfAborted();
   const descriptor = lookup(routing, request);
-  if (threadId !== undefined && descriptor.threadId !== threadId)
+  if (descriptor.threadId !== threadId)
     throw new Error("Notes endpoint exact owner mismatch");
   const response = await exchange(
     descriptor,
-    { kind: "execute", credential: descriptor.nonce, request },
+    {
+      kind: "execute",
+      credential: descriptor.nonce,
+      caller: { agentName: caller.agentName, nonce: caller.nonce },
+      request,
+    },
     signal,
   );
   if (response.kind !== "result")

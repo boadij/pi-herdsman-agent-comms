@@ -22,7 +22,7 @@ import {
 import {
   canonicalAgentName,
   type ContextAgentIdentity,
-} from "@howaboua/pi-notes-compaction/context-sharing";
+} from "@howaboua/pi-agent-comms/context-sharing";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import {
@@ -129,8 +129,12 @@ export function canonicalSessionFile(
 ): string {
   if (!file || file !== resolve(file) || !file.endsWith(".jsonl"))
     throw new Error("Missing or noncanonical Notes session file");
-  safeAncestors(dirname(file));
-  if (realpathSync(dirname(file)) !== dirname(file))
+  let directory = dirname(file);
+  // Pi 1.12 defers creating even the session directory until first persistence.
+  while (eventual && !lstatSync(directory, { throwIfNoEntry: false }))
+    directory = dirname(directory);
+  safeAncestors(directory);
+  if (realpathSync(directory) !== directory)
     throw new Error("Noncanonical Notes session directory");
   try {
     const stat = lstatSync(file);
@@ -206,12 +210,6 @@ function publish(
     closeSync(directory);
   }
 }
-function directory(routing: FamilyRouting): void {
-  validateDirectory(routing.directory);
-  safeAncestors(routing.directory);
-  if (realpathSync(routing.directory) !== routing.directory)
-    throw new Error("Noncanonical Notes family directory");
-}
 export function createMembershipFamily(sessionId: string): FamilyRouting {
   const base = join(getAgentDir(), "pi-herdsman", "notes");
   mkdirSync(base, { recursive: true, mode: 0o700 });
@@ -220,7 +218,7 @@ export function createMembershipFamily(sessionId: string): FamilyRouting {
     directory: mkdtempSync(join(realpathSync(base), "f-")),
     sessionId,
   };
-  directory(routing);
+  validateDirectory(routing.directory);
   return routing;
 }
 export function makeClaim(
@@ -229,7 +227,7 @@ export function makeClaim(
   owner: ExactOwner,
   parent: ExactOwner | null,
 ): Claim {
-  directory(routing);
+  validateDirectory(routing.directory);
   if (
     owner.sessionId !== routing.sessionId ||
     owner.threadId !== ctx.sessionManager.getSessionId()
@@ -257,7 +255,6 @@ export function makeClaim(
   return claim;
 }
 export function commitMembership(routing: FamilyRouting, claim: Claim): void {
-  directory(routing);
   const recorded = readClaim(routing, claim.owner);
   if (!Value.Equal(recorded, claim))
     throw new Error("Notes admission claim mismatch");
@@ -272,7 +269,7 @@ function readClaim(
   routing: FamilyRouting,
   target: Pick<ExactOwner, "sessionId" | "agentName">,
 ): Claim {
-  directory(routing);
+  validateDirectory(routing.directory);
   if (target.sessionId !== routing.sessionId)
     throw new Error("Notes membership family mismatch");
   const claim = readRecord(
