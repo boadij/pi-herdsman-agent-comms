@@ -1,4 +1,5 @@
 import { versions } from "./versions.mjs";
+import herd from "pi-herdsman/package.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -221,7 +222,7 @@ try {
   }, "Herdr ready");
   const status = await herdr(["status", "--json"]);
   assert.equal(status.server.compatible, true);
-  assert.equal(status.server.version, "0.9.5");
+  assert.equal(status.server.version, herd.piHerdsman.runtime.herdr.version);
   evidence.herdr = status.server;
   process.env.HERDR_ENV = "1";
   process.env.HERDR_SOCKET_PATH = status.server.socket;
