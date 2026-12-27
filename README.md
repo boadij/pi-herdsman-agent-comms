@@ -61,6 +61,7 @@ npm run smoke:startup -- --reverse
 npm run smoke:startup -- --opt-out
 npm run smoke:startup -- --inactive
 npm run smoke:family
+npm run smoke:family -- --reverse
 ```
 
 CI runs the type and startup checks. The family check also needs Herdr
