@@ -1,42 +1,61 @@
 # pi-herdsman-agent-comms
 
-Share Notes and history across a [Herdsman](https://github.com/boadij/pi-herdsman)
-family on one machine. Use the existing Agent Comms tools. No PCC dependency,
-extra sharing setting, Board integration or changes to Herdsman.
+This bridge lets [Herdsman](https://github.com/boadij/pi-herdsman) Agents on
+one machine share Notes and history through the existing Agent Comms tools.
+Herdsman manages the Agents. Agent Comms manages the data. No PCC required.
 
-**Local routing does not mean local storage.** This extension uses Unix sockets
-on the same machine. Agent Comms controls storage. If you choose server storage,
-Notes may leave the machine. Select local storage in `/notes` for local data.
+## Install
 
-## Try it from a checkout
-
-Use a POSIX host with Herdr, Node 26 and npm 11. From the repository root,
-install the locked dependencies and launch Pi with one copy of each extension:
+On Linux or macOS with Pi and Herdr installed, run the following in the same
+Pi profile. Skip packages you already have (`pi list`). The bridge installs
+from Git. The npm commands install the latest releases. For the versions
+tested together, see [package.json](package.json) (`dependencies` and
+`peerDependencies`). Append `@<version>` to an npm package name to pin it.
 
 ```sh
-npm ci
-./node_modules/.bin/pi --no-extensions \
-  -e ./node_modules/pi-herdsman/dist/index.js \
-  -e ./node_modules/@howaboua/pi-agent-comms/index.js \
-  -e ./index.ts
+pi install npm:pi-herdsman
+pi install npm:@howaboua/pi-agent-comms
+pi install git:github.com/boadij/pi-herdsman-agent-comms
+herdr integration install pi
 ```
 
-The bridge depends on the Agent Comms package for its public sharing API.
-It does not start the Agent Comms extension. Load that extension once alongside
-the bridge. See [package.json](package.json) for the tested versions. The flags above
-apply to the parent. In each participating Agent definition, load the same
-extensions (use absolute paths in `extensions` if `noExtensions: true`).
-Allow the `notes` and `history` tools where needed. Keep session directories
-private, canonical and free of symlink ancestors.
+Start a fresh Pi session in a Herdr pane. Each participating session needs
+all three extensions loaded once. If an Agent definition sets
+`noExtensions: true`, list their absolute entry paths in `extensions`.
+Allow the `notes` and `history` tools where needed.
 
-1. Activate Notes and enable **Share subagent context** in `/notes` before
-   delegating. The setting controls admission of new children, not revocation
-   or retroactive enrollment. Without opt-in, fresh delegation skips sharing.
-2. Delegate normally. Use the announced native Agent path, not the Herdsman
-   label. For example, read `/<session-id>/notes/status.md` from a sibling.
-3. All admitted members, including siblings and nested Agents, can read
-   history and **edit each other's live Notes** through the router. This grants
-   no additional Herdsman control rights. Only share within a trusted family.
+## Share a note
+
+In `/notes`, activate Notes, select **local storage** and enable **Share
+subagent context** before delegating. This setting admits new children.
+It does not enroll existing Agents or revoke earlier membership.
+
+**Only enable sharing in a trusted family.** Siblings and nested Agents can
+read history and edit each other's live Notes. Sharing grants no additional
+Herdsman control rights.
+
+Try this prompt with a parent that can delegate to at least one Agent:
+
+> Save a random word in your note `challenge`. Delegate to a new Agent
+> without telling it the word. Ask it to read your `challenge` note using
+> the parent Notes path, write the word in its own `reply` note and finish.
+> After it exits, read its `reply` note and compare the two words.
+
+Use the announced Notes identity, not the Herdsman label. For example, the
+child's reply is at `/<child-session-id>/notes/reply`.
+
+**Local routing does not mean local storage.** The bridge uses Unix sockets
+on one machine. We tested local storage, not server storage. If you select
+server storage in Agent Comms, Notes may leave the machine.
+
+## Update the bridge
+
+Finish active Agent work, run the following, then restart Pi so the family
+uses the same version throughout:
+
+```sh
+pi update git:github.com/boadij/pi-herdsman-agent-comms
+```
 
 ## Continuity and limits
 
@@ -47,7 +66,8 @@ private, canonical and free of symlink ancestors.
 - Resume the original session file through Herdsman. Continuation restores
   membership, never rebinds a used session or overrides retirement. Do not mix
   adapter versions in a running family. Restart after service replacement.
-- Credentials and membership records rely on private filesystem permissions.
+- Keep session directories private, canonical and free of symlink ancestors.
+  Credentials and membership records rely on private filesystem permissions.
   They do not isolate untrusted processes running as your OS user. Routing
   restrictions do not govern independent access through an Agent Comms server.
 - Agent Comms owns context windows, reminders and rollover. Unlike the
@@ -55,6 +75,20 @@ private, canonical and free of symlink ancestors.
   Configure that policy in Agent Comms.
 
 ## Development
+
+To run from a checkout, use [the CI Node version](.github/workflows/ci.yml)
+and its bundled npm. From the repository root:
+
+```sh
+npm ci
+./node_modules/.bin/pi --no-extensions \
+  -e ./node_modules/pi-herdsman/dist/index.js \
+  -e ./node_modules/@howaboua/pi-agent-comms/index.js \
+  -e ./index.ts
+```
+
+These flags apply to the parent only. For development, configure child
+Agents to load the same checkout paths rather than the installed bridge.
 
 ```sh
 npm run check
@@ -64,7 +98,7 @@ npm run smoke:family
 npm run smoke:family -- --reverse
 ```
 
-Run `npm ci` first. `npm run check` checks formatting, TypeScript, lint and
+`npm run check` checks formatting, TypeScript, lint and
 startup (both load orders, sharing off and Notes inactive) on Linux and macOS.
 Use `npm run format` to apply formatting. Linux CI also loads isolated Git
 and packed installs using Pi's npm flags and runs the family check.
