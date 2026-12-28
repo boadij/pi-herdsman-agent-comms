@@ -5,7 +5,7 @@
 - Preserve exact session and family verification. Only an absent endpoint
   permits saved reads. Never fall back on ambiguous state or failed authentication.
 - Use the published integration APIs. Do not edit sibling repositories.
-- Use Node 26 and `npm ci`. Before submitting run `npm run check`,
+- Use the Node version in `.nvmrc` and `npm ci`. Before submitting run `npm run check`,
   `npm run check:install`, `npm run smoke:family` and `npm pack --dry-run`.
   For lifecycle changes also run `npm run smoke:family -- --reverse`.
 - Use Conventional Commits and a PR against main. Report missing checks.
