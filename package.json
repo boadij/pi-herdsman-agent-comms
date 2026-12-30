@@ -45,7 +45,7 @@
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "1.12.0",
-    "pi-herdsman": "0.61.0",
+    "pi-herdsman": "0.63.0",
     "typebox": "*"
   },
   "engines": {
